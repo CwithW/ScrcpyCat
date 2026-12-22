@@ -436,6 +436,7 @@
       :settings="localSettings" 
       :is-connected="false"
       :is-global="!selectedDeviceId"
+      :show-input-method="!!selectedDeviceId"
       :is-custom="!!selectedDeviceId && hasCustomSettings(selectedDeviceId)"
       :locked-sections="policyLocked"
       :show-preview-tab="authStore.isAdmin"

@@ -1,5 +1,6 @@
 import { ref, onUnmounted } from 'vue'
 import { useDeviceStore } from '@/stores/devices'
+import { keyboardTextEvent } from '@/utils/settings'
 import { debugInfo, debugLog, debugWarn } from '@/utils/debug'
 import { WebCodecsRenderer } from '@/utils/webcodecsRenderer'
 import { openTerminalSession } from '@/utils/terminalSession'
@@ -1495,17 +1496,13 @@ async function handleDeviceMessage(payload) {
     canvasElementGetter = getter
   }
 
-  function sendInjectText(text) {
+  function sendInjectText(text, inputMethod) {
     if (viewOnly) return
     if (!inputChannel || inputChannel.readyState !== 'open') {
       console.warn('[DataChannel] sendInjectText failed: inputChannel is not open')
       return false
     }
-    console.log('[DataChannel] Sending inject_text:', text)
-    const eventObj = {
-      type: 'inject_text',
-      text
-    }
+    const eventObj = keyboardTextEvent(text, inputMethod)
     const msg = JSON.stringify(eventObj)
     inputChannel.send(msg)
     if (controlEventCallback) {

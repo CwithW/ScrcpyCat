@@ -203,6 +203,15 @@
 
           <!-- ⚙️ 高级与运维面板 -->
           <div v-if="activeTab === 'advanced'" class="tab-pane">
+            <div v-if="showInputMethod" class="form-group">
+              <label for="device-input-method">输入方式</label>
+              <select id="device-input-method" v-model="localSettings.inputMethod" class="select-input">
+                <option value="clipboard">剪贴板（默认）</option>
+                <option value="direct">直接输入</option>
+              </select>
+              <small class="hint">直接输入通过 Android 按键输入英文、数字和常用符号，不会改写剪贴板。输入中文等字符请使用剪贴板或手动粘贴。</small>
+            </div>
+
             <div class="form-group">
               <label>连接通道偏好</label>
               <select v-model="localSettings.connectionPath" class="select-input">
@@ -302,6 +311,7 @@ const props = defineProps({
     type: Object,
     required: true
   },
+  showInputMethod: Boolean,
   isConnected: {
     type: Boolean,
     default: false

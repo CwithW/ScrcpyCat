@@ -325,6 +325,7 @@ func (s *Server) defaultSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		delete(settings, "inputMethod") // Keyboard input is configured per device only.
 		s.store.SetDefaultSettings(settings)
 		if s.store.Healthy() != nil {
 			writeError(w, http.StatusServiceUnavailable, "save settings")

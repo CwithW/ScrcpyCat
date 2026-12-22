@@ -39,6 +39,7 @@ export function parseSettings(value) {
   const parsed = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {}
   // 拆分后的两个开关独立采用新默认值，旧的合并开关不再覆盖它们。
   delete parsed.stayAwake
+  if (parsed.inputMethod !== 'direct' && parsed.inputMethod !== 'clipboard') delete parsed.inputMethod
   const hasAudioDup = Object.prototype.hasOwnProperty.call(parsed, 'audioDup')
   if (parsed.bitrate > 1000) {
     parsed.bitrate = Math.max(0.1, Math.round(parsed.bitrate / 100000) / 10)
@@ -58,12 +59,14 @@ export function getDeviceSettings(deviceId) {
     const storedGlobal = localStorage.getItem('cloudphone_settings')
     if (storedGlobal) {
       globalSettings = { ...globalSettings, ...parseSettings(JSON.parse(storedGlobal)) }
+      delete globalSettings.inputMethod
       globalSettings.videoSource = 'display'
       localStorage.setItem('cloudphone_settings', JSON.stringify(globalSettings))
     }
   } catch(e) {}
 
   if (!deviceId) return globalSettings
+  globalSettings.inputMethod = 'clipboard'
 
   try {
     const remote = JSON.parse(localStorage.getItem('cloudphone_device_defaults') || '{}')
@@ -79,6 +82,11 @@ export function getDeviceSettings(deviceId) {
   } catch(e) {}
   
   return globalSettings
+}
+
+// 直接输入使用独立事件，旧 Agent 不会误将其写入剪贴板。
+export function keyboardTextEvent(text, inputMethod) {
+  return { type: inputMethod === 'direct' ? 'inject_text_direct' : 'inject_text', text }
 }
 
 function settingsHeaders() {
@@ -116,6 +124,7 @@ export async function loadRemoteDeviceSettings() {
 export async function saveDeviceSettings(deviceId, newSettings) {
   // 持久化存储时，视频源始终默认为 display（相机镜头/分辨率等参数完整保留），仅由运行时意图动态激活 camera
   const settingsToStore = { ...parseSettings(newSettings), videoSource: 'display' }
+  if (!deviceId) delete settingsToStore.inputMethod
   if (!deviceId || localStorage.getItem('auth_role') === 'admin') {
     const response = await fetch(deviceId ? `/api/devices/${encodeURIComponent(deviceId)}/settings` : '/api/default_settings', {
       method: 'POST', headers: settingsHeaders(), body: JSON.stringify(settingsToStore)

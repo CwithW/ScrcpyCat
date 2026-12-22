@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { defaultSettings, buildStreamOptions, getDeviceSettings, parseSettings, saveDeviceSettings, deleteDeviceSettings, hasCustomSettings, updateRemoteDeviceSettings, loadRemoteDeviceSettings } from './settings.js'
+import { keyboardTextEvent, defaultSettings, buildStreamOptions, getDeviceSettings, parseSettings, saveDeviceSettings, deleteDeviceSettings, hasCustomSettings, updateRemoteDeviceSettings, loadRemoteDeviceSettings } from './settings.js'
 
 function storage() {
   const values = new Map()
@@ -35,6 +35,24 @@ test('shared mapping carries browser, encoder, audio and device options', () => 
   assert.equal(options.audio_source, 'mic')
   assert.equal(options.audio_gain, 2)
   assert.equal(options.audio_dup, false)
+})
+
+test('keyboard input is per device and defaults to clipboard', async t => {
+  const previous = globalThis.localStorage
+  globalThis.localStorage = storage()
+  t.after(() => { globalThis.localStorage = previous })
+  localStorage.setItem('cloudphone_settings', JSON.stringify({ inputMethod: 'direct' }))
+  assert.equal(getDeviceSettings('').inputMethod, undefined)
+  assert.equal(getDeviceSettings('one').inputMethod, 'clipboard')
+  await saveDeviceSettings('one', { inputMethod: 'direct' })
+  const typeFor = id => keyboardTextEvent('Ab7', getDeviceSettings(id).inputMethod).type
+  assert.equal(typeFor('one'), 'inject_text_direct')
+  assert.equal(typeFor('two'), 'inject_text')
+  assert.deepEqual(keyboardTextEvent('中文'), { type: 'inject_text', text: '中文' })
+  await saveDeviceSettings('one', { inputMethod: 'clipboard' })
+  assert.equal(typeFor('one'), 'inject_text')
+  localStorage.setItem('cloudphone_settings_two', JSON.stringify({ inputMethod: 'unknown' }))
+  assert.equal(getDeviceSettings('two').inputMethod, 'clipboard')
 })
 
 test('partial device overrides inherit the global settings', t => {

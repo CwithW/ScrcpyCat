@@ -618,6 +618,7 @@
       v-if="showSettingsModal" 
       :settings="localSettings" 
       :is-connected="true"
+      show-input-method
       :camera-support="cameraSupport"
       :audio-unavailable-reason="audioUnavailableReason"
       :is-custom="hasCustomSettings(currentId)"
@@ -641,7 +642,7 @@ import { isWebRTCAvailable, WEBRTC_UNAVAILABLE_MESSAGE } from '@/utils/webrtc'
 import { isWebSocketAudioAvailable } from '@/utils/websocketAudio'
 import { useKeymapStore } from '@/stores/keymap'
 import { KeymapEngine } from '@/utils/keymapEngine'
-import { getDeviceSettings, saveDeviceSettings, hasCustomSettings, deleteDeviceSettings, applyPolicyToSettings, policyLockedSections, getCameraPreferences, saveCameraPreferences, buildStreamOptions } from '@/utils/settings'
+import { keyboardTextEvent, getDeviceSettings, saveDeviceSettings, hasCustomSettings, deleteDeviceSettings, applyPolicyToSettings, policyLockedSections, getCameraPreferences, saveCameraPreferences, buildStreamOptions } from '@/utils/settings'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupControlStore } from '@/stores/groupControl'
 import ConnectionStatus from '@/components/ConnectionStatus.vue'
@@ -747,6 +748,13 @@ function handleGroupControlBroadcast(evt) {
     lastSentMoveCoords[ptrId] = { x: evt.x, y: evt.y }
   }
   
+  if (evt.type === 'inject_text' || evt.type === 'inject_text_direct') {
+    // 同一组内各台设备可能使用不同的输入方式。
+    for (const id of groupControlStore.selectedSlaveIds) {
+      deviceStore.sendGroupControlEvent([id], keyboardTextEvent(evt.text, getDeviceSettings(id).inputMethod))
+    }
+    return
+  }
   deviceStore.sendGroupControlEvent(groupControlStore.selectedSlaveIds, evt)
 }
 
@@ -2266,9 +2274,8 @@ function onCompositionStart(e) {
 
 function onCompositionEnd(e) {
   isComposingText.value = false
-  debugLog('[Keyboard] IME Composition ended. data:', e.data)
   if (e.data) {
-    webrtc.sendInjectText(e.data)
+    webrtc.sendInjectText(e.data, localSettings.value.inputMethod)
   }
   if (hiddenInput.value) {
     hiddenInput.value.value = ''
@@ -2281,9 +2288,8 @@ function onKeyboardInput(e) {
     return
   }
   const text = e.target.value
-  debugLog('[Keyboard] Input event text (direct):', text)
   if (text.length > 0) {
-    webrtc.sendInjectText(text)
+    webrtc.sendInjectText(text, localSettings.value.inputMethod)
     // 立即清空输入框
     e.target.value = ''
   }

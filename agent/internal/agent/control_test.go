@@ -21,6 +21,21 @@ func TestEncodeControlEvents(t *testing.T) {
 	}
 }
 
+func TestDirectKeyboardInput(t *testing.T) {
+	event := map[string]any{"type": "inject_text_direct", "text": "aZ1@!"}
+	if !browserControlAllowed(event) {
+		t.Fatal("direct text blocked by input filter")
+	}
+	data, err := encodeControlEvent(event)
+	if err != nil || !bytes.Equal(data, append([]byte{1, 0, 0, 0, 5}, "aZ1@!"...)) {
+		t.Fatalf("expected scrcpy text injection without clipboard: %x, %v", data, err)
+	}
+	event["text"] = ""
+	if _, err := encodeControlEvent(event); err == nil {
+		t.Fatal("empty direct input accepted")
+	}
+}
+
 func TestMouseTouchAndUnicodePaste(t *testing.T) {
 	data, err := encodeControlEvent(map[string]any{"type": "touch", "action": float64(0), "id": float64(-1), "x": float64(10), "y": float64(20), "w": float64(1080), "h": float64(1920)})
 	if err != nil || int64(binary.BigEndian.Uint64(data[2:10])) != -1 || binary.BigEndian.Uint32(data[28:32]) != 1 {

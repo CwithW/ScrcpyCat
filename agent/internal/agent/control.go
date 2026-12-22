@@ -17,7 +17,7 @@ const (
 // Browser input cannot change encoder policy; bitrate updates belong to GCC.
 func browserControlAllowed(event map[string]any) bool {
 	switch stringField(event, "type") {
-	case "touch", "inject_keycode", "inject_text", "set_clipboard", "get_clipboard",
+	case "touch", "inject_keycode", "inject_text", "inject_text_direct", "set_clipboard", "get_clipboard",
 		"reset_video", "rotate_device", "set_display_power", "camera_zoom_in",
 		"camera_zoom_out", "camera_torch", "scroll", "inject_scroll":
 		return true
@@ -32,6 +32,8 @@ func encodeControlEvent(event map[string]any) ([]byte, error) {
 		return encodeTouch(event)
 	case "inject_keycode":
 		return encodeKeycode(event)
+	case "inject_text_direct":
+		return encodeText(event)
 	case "inject_text":
 		// Android KeyCharacterMap cannot inject arbitrary Unicode. Clipboard
 		// paste supports IME text with the same shell privileges.

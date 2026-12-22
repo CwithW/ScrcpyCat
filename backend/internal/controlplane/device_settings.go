@@ -38,6 +38,9 @@ func (s *PostgresStore) SetDeviceSettings(id string, settings map[string]any) er
 }
 
 func validateDeviceSettings(settings map[string]any) error {
+	if v, ok := settings["inputMethod"]; ok && v != "direct" && v != "clipboard" {
+		return fmt.Errorf("inputMethod must be clipboard or direct")
+	}
 	if value, ok := settings["snapshotInterval"]; ok {
 		interval, ok := value.(float64)
 		if !ok || math.IsNaN(interval) || interval != math.Trunc(interval) || interval < -1 || interval > 3600 {

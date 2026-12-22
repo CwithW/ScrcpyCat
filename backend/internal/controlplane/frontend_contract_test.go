@@ -165,7 +165,7 @@ func TestFrontendDeviceSettingsReachAgentAndPersist(t *testing.T) {
 	s.store.UpsertAgentDevice("other", DeviceInfo{})
 	_, _ = s.store.CreateUser("operator", "password", RoleUser, []string{"phone"})
 	admin, operator := contractToken(t, s, "admin"), contractToken(t, s, "operator")
-	body := map[string]any{"snapshotInterval": float64(-1), "debug": true, "connectionStayAwake": false}
+	body := map[string]any{"snapshotInterval": float64(-1), "debug": true, "connectionStayAwake": false, "inputMethod": "direct"}
 	if response := contractRequest(t, s, admin, http.MethodPost, "/api/devices/phone/settings", body); response.Code != http.StatusOK {
 		t.Fatal(response.Body.String())
 	}
@@ -181,6 +181,12 @@ func TestFrontendDeviceSettingsReachAgentAndPersist(t *testing.T) {
 	}
 	if response := contractRequest(t, s, admin, http.MethodPost, "/api/devices/phone/settings", map[string]any{"snapshotInterval": -2}); response.Code != http.StatusBadRequest {
 		t.Fatal("invalid snapshot interval accepted")
+	}
+	if response := contractRequest(t, s, admin, http.MethodPost, "/api/devices/phone/settings", map[string]any{"inputMethod": "unknown"}); response.Code != http.StatusBadRequest {
+		t.Fatal("invalid keyboard input method accepted")
+	}
+	if s.agentSettings("other")["inputMethod"] != nil {
+		t.Fatal("keyboard setting leaked to another device")
 	}
 	raw, _ := (&PostgresStore{inner: s.store.(*MemoryStore)}).snapshotJSON()
 	var persisted persistedState

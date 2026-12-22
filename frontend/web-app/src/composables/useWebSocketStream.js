@@ -11,6 +11,7 @@
 
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useDeviceStore } from '@/stores/devices'
+import { keyboardTextEvent } from '@/utils/settings'
 import { useWebRTC } from '@/composables/useWebRTC'
 import { H264Decoder } from 'h264decoder'
 import { WebSocketAudioPlayer, isWebSocketAudioAvailable } from '@/utils/websocketAudio'
@@ -528,12 +529,9 @@ export function useWebSocketStream(deviceId, options = {}) {
     }
   }
 
-  function sendText(text) {
+  function sendText(text, inputMethod) {
     if (!text) return
-    const payload = {
-      type: 'inject_text',
-      text
-    }
+    const payload = keyboardTextEvent(text, inputMethod)
     deviceStore.sendGroupControlEvent([deviceId], payload)
   }
 
