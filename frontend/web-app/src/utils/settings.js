@@ -25,6 +25,7 @@ export const defaultSettings = {
   previewBitrate: 1,
   renderEngine: 'video',
   connectionStayAwake: true,
+  autoSleepMinutes: 0,
   previewStayAwake: false,
   videoSource: 'display',
   cameraFacing: 'back',
@@ -39,6 +40,7 @@ export function parseSettings(value) {
   const parsed = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {}
   // 拆分后的两个开关独立采用新默认值，旧的合并开关不再覆盖它们。
   delete parsed.stayAwake
+  if (!Number.isSafeInteger(parsed.autoSleepMinutes) || parsed.autoSleepMinutes < 0) delete parsed.autoSleepMinutes
   if (parsed.inputMethod !== 'direct' && parsed.inputMethod !== 'clipboard') delete parsed.inputMethod
   const hasAudioDup = Object.prototype.hasOwnProperty.call(parsed, 'audioDup')
   if (parsed.bitrate > 1000) {
@@ -51,6 +53,20 @@ export function parseSettings(value) {
   }
   if (!hasAudioDup && parsed.audioSource === 'output') parsed.audioSource = defaultSettings.audioSource
   return parsed
+}
+
+function remoteDeviceSettings(deviceId) {
+  try {
+    const remote = JSON.parse(localStorage.getItem('cloudphone_device_defaults') || '{}')
+    return parseSettings(remote[deviceId])
+  } catch {
+    return {}
+  }
+}
+
+// 仅后端设备配置能覆盖全局值。缺省表示继承，显式 0 表示关闭。
+export function getAutoSleepOverride(deviceId) {
+  return remoteDeviceSettings(deviceId).autoSleepMinutes
 }
 
 export function getDeviceSettings(deviceId) {
@@ -69,12 +85,13 @@ export function getDeviceSettings(deviceId) {
   globalSettings.inputMethod = 'clipboard'
 
   try {
-    const remote = JSON.parse(localStorage.getItem('cloudphone_device_defaults') || '{}')
-    globalSettings = { ...globalSettings, ...parseSettings(remote[deviceId]) }
+    const remote = remoteDeviceSettings(deviceId)
+    globalSettings = { ...globalSettings, ...remote }
     const storedDev = localStorage.getItem(`cloudphone_settings_${deviceId}`)
-    const serverManaged = localStorage.getItem('auth_role') === 'admin' && Object.keys(remote[deviceId] || {}).length > 0
+    const serverManaged = localStorage.getItem('auth_role') === 'admin' && Object.keys(remote).length > 0
     if (storedDev && !serverManaged) {
       const devSettings = { ...globalSettings, ...parseSettings(JSON.parse(storedDev)) }
+      devSettings.autoSleepMinutes = globalSettings.autoSleepMinutes
       // 默认持久化配置中视频源恒为屏幕 display，避免单机配置残留导致卡片误连摄像头
       devSettings.videoSource = 'display'
       return devSettings
@@ -135,6 +152,7 @@ export async function saveDeviceSettings(deviceId, newSettings) {
   if (!deviceId) {
     localStorage.setItem('cloudphone_settings', JSON.stringify(settingsToStore))
   } else {
+    delete settingsToStore.autoSleepMinutes
     localStorage.setItem(`cloudphone_settings_${deviceId}`, JSON.stringify(settingsToStore))
   }
   if (typeof window !== 'undefined') {

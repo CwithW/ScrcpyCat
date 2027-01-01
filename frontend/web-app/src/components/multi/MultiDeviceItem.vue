@@ -7,6 +7,14 @@
       'is-maximized': isMaximized
     }"
     @mousedown="onFocusThis"
+    @pointerdown.capture="recordActivity"
+    @pointermove.capture="recordActivity"
+    @click.capture="recordActivity"
+    @wheel.capture.passive="recordActivity"
+    @touchmove.capture.passive="recordActivity"
+    @keydown.capture="recordActivity"
+    @input.capture="recordActivity"
+    @paste.capture="recordActivity"
     tabindex="0"
   >
     <!-- 卡片顶部工具栏 -->
@@ -52,7 +60,13 @@
 
     <!-- 画面渲染区 (内嵌 DeviceClient) -->
     <div class="item-body">
-      <DeviceClient 
+      <div v-if="sleepMinutes" class="sleep-overlay" role="status">
+        <strong>已自动休眠</strong>
+        <p>已连续 {{ sleepMinutes }} 分钟无操作</p>
+        <button class="btn btn-primary" @click="deviceStore.openDevice(deviceId)">重新连接</button>
+      </div>
+      <DeviceClient v-else
+        ref="client"
         :deviceId="deviceId" 
         :key="`${deviceId}_${deviceStore.getDeviceMode(deviceId)}`"
         :is-mini="isMini"
@@ -84,6 +98,12 @@ const props = defineProps({
 })
 
 const deviceStore = useDeviceStore()
+const client = ref(null)
+const sleepMinutes = computed(() => deviceStore.sleepingDevices.get(props.deviceId))
+
+function recordActivity() {
+  client.value?.recordActivity()
+}
 const isFocused = computed(() => 
   deviceStore.activeDeviceIds.length <= 1 || 
   deviceStore.focusedDeviceId === props.deviceId ||
@@ -273,6 +293,22 @@ function closeThis() {
 .item-btn.close-btn:hover {
   background: rgba(248, 81, 73, 0.2);
   color: #f85149;
+}
+
+.sleep-overlay {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.sleep-overlay p {
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .item-body {

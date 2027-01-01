@@ -436,6 +436,8 @@
       :settings="localSettings" 
       :is-connected="false"
       :is-global="!selectedDeviceId"
+      :auto-sleep-device-id="selectedDeviceId"
+      :can-edit-auto-sleep="authStore.isAdmin"
       :show-input-method="!!selectedDeviceId"
       :is-custom="!!selectedDeviceId && hasCustomSettings(selectedDeviceId)"
       :locked-sections="policyLocked"

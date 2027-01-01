@@ -305,6 +305,8 @@ export const useDeviceStore = defineStore('devices', () => {
   }
 
   const activeDeviceIds = ref([])
+  // 布局切换会重挂载投屏面板，休眠状态跟随本次打开的设备。
+  const sleepingDevices = ref(new Map())
   const focusedDeviceId = ref(null)
   const masterDeviceId = ref(null)
   const multiLayoutMode = ref('grid') // 'grid' | 'tabs' | 'master-slave' | 'floating'
@@ -365,6 +367,7 @@ export const useDeviceStore = defineStore('devices', () => {
 
   function openDevice(id) {
     if (!id) return
+    sleepingDevices.value.delete(id)
     if (!activeDeviceIds.value.includes(id)) {
       activeDeviceIds.value.push(id)
     }
@@ -375,6 +378,7 @@ export const useDeviceStore = defineStore('devices', () => {
   }
 
   function closeDevice(id) {
+    sleepingDevices.value.delete(id)
     const index = activeDeviceIds.value.indexOf(id)
     if (index > -1) {
       activeDeviceIds.value.splice(index, 1)
@@ -422,6 +426,7 @@ export const useDeviceStore = defineStore('devices', () => {
 
   function closeAllDevices() {
     activeDeviceIds.value = []
+    sleepingDevices.value.clear()
     focusedDeviceId.value = null
     masterDeviceId.value = null
     maximizedDeviceId.value = null
@@ -890,6 +895,7 @@ export const useDeviceStore = defineStore('devices', () => {
     error,
     activeDeviceId,
     activeDeviceIds,
+    sleepingDevices,
     focusedDeviceId,
     masterDeviceId,
     multiLayoutMode,

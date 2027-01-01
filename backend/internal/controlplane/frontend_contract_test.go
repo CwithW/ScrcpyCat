@@ -159,6 +159,56 @@ func TestFrontendUserPresenceIncludesGlobalAndBoundSessions(t *testing.T) {
 	}
 }
 
+func TestAutoSleepIsBrowserOnly(t *testing.T) {
+	s := newTestServer(t)
+	s.store.UpsertAgentDevice("phone", DeviceInfo{})
+	_, _ = s.store.CreateUser("operator", "password", RoleUser, []string{"phone"})
+	admin, operator := contractToken(t, s, "admin"), contractToken(t, s, "operator")
+	const global, device = "/api/default_settings", "/api/devices/phone/settings"
+	const key = "autoSleepMinutes"
+	if s.store.DefaultSettings()[key] != float64(0) {
+		t.Fatal("automatic sleep must be disabled by default")
+	}
+	for _, path := range []string{global, device} {
+		for _, invalid := range []any{-1, 0.5, "5", nil, true, 1 << 53} {
+			if r := contractRequest(t, s, admin, http.MethodPost, path, map[string]any{key: invalid}); r.Code != http.StatusBadRequest {
+				t.Fatalf("%s accepted %v", path, invalid)
+			}
+		}
+		value := 60
+		if path == device {
+			value = 0
+		}
+		body := map[string]any{key: value}
+		if r := contractRequest(t, s, operator, http.MethodPost, path, body); r.Code != http.StatusForbidden {
+			t.Fatalf("operator changed %s", path)
+		}
+		if r := contractRequest(t, s, admin, http.MethodPost, path, body); r.Code != http.StatusOK {
+			t.Fatal(r.Body.String())
+		}
+		r := contractRequest(t, s, operator, http.MethodGet, path, nil)
+		var got map[string]any
+		if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &got) != nil || got[key] != float64(value) {
+			t.Fatalf("%s: %s", path, r.Body)
+		}
+		if _, ok := s.agentSettings("phone")[key]; ok {
+			t.Fatal("idle timeout sent to agent")
+		}
+	}
+	raw, _ := (&PostgresStore{inner: s.store.(*MemoryStore)}).snapshotJSON()
+	var saved persistedState
+	if json.Unmarshal(raw, &saved) != nil || saved.DefaultSettings[key] != float64(60) || saved.DeviceSettings["phone"][key] != float64(0) {
+		t.Fatal("lost explicit zero or global timeout")
+	}
+	if _, ok := s.constrainedStreamOptions(User{Role: RoleAdmin}, "phone", map[string]any{key: 1})[key]; ok {
+		t.Fatal("idle timeout forwarded in stream options")
+	}
+	r := contractRequest(t, s, admin, http.MethodPost, device, map[string]any{"debug": true})
+	if r.Code != http.StatusOK || s.store.DeviceSettings("phone")[key] != nil || s.store.DefaultSettings()[key] != float64(60) {
+		t.Fatal("failed to restore inheritance")
+	}
+}
+
 func TestFrontendDeviceSettingsReachAgentAndPersist(t *testing.T) {
 	s := newTestServer(t)
 	s.store.UpsertAgentDevice("phone", DeviceInfo{})

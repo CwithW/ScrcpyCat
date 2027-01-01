@@ -254,6 +254,20 @@
               </div>
             </div>
 
+            <div v-if="showAutoSleep" class="form-group">
+              <label for="auto-sleep-minutes">自动休眠（分钟）</label>
+              <select v-if="!isGlobal" v-model="inheritSleep" class="select-input" aria-label="自动休眠设置来源" :disabled="!canEditAutoSleep">
+                <option :value="true">继承全局（{{ globalSleep === 0 ? '不休眠' : globalSleep + ' 分钟' }}）</option>
+                <option :value="false">自定义</option>
+              </select>
+              <input id="auto-sleep-minutes" type="number" min="0" step="1" required
+                :value="inheritSleep ? globalSleep : localSettings.autoSleepMinutes"
+                :disabled="inheritSleep || !canEditAutoSleep"
+                @input="localSettings.autoSleepMinutes = $event.target.valueAsNumber" />
+              <small v-if="invalidSleep" class="hint" role="alert">请输入大于或等于 0 的整数分钟数。</small>
+              <small v-else class="hint">0 表示不休眠。投屏面板连续无操作达到指定时间后断开连接，保留面板供手动重连。{{ canEditAutoSleep ? '' : '仅管理员可修改。' }}</small>
+            </div>
+
             <div class="form-group form-group-row">
               <div class="group-info">
                 <label>开启 Agent 调试日志</label>
@@ -294,8 +308,8 @@
           <button class="btn btn-danger" v-if="isCustom" @click="resetToGlobal">恢复默认</button>
           <div style="flex: 1"></div>
           <button class="btn btn-secondary" @click="$emit('close')">取消</button>
-          <button class="btn btn-primary" @click="saveAndReconnect">
-            {{ isGlobal ? '保存全局设置' : (isConnected ? '保存并重新连接' : '保存并连接') }}
+          <button class="btn btn-primary" :disabled="invalidSleep" @click="saveAndReconnect">
+            {{ isGlobal ? '保存全局设置' : (isConnected ? (showAutoSleep ? '保存设置' : '保存并重新连接') : '保存并连接') }}
           </button>
         </div>
       </div>
@@ -304,7 +318,8 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { getAutoSleepOverride, getDeviceSettings } from '@/utils/settings'
 
 const props = defineProps({
   settings: {
@@ -312,6 +327,8 @@ const props = defineProps({
     required: true
   },
   showInputMethod: Boolean,
+  autoSleepDeviceId: String,
+  canEditAutoSleep: Boolean,
   isConnected: {
     type: Boolean,
     default: false
@@ -348,6 +365,11 @@ const props = defineProps({
 const emit = defineEmits(['close', 'save', 'reset'])
 
 const localSettings = ref({ ...props.settings })
+const showAutoSleep = props.autoSleepDeviceId !== undefined
+const globalSleep = showAutoSleep ? getDeviceSettings('').autoSleepMinutes : 0
+const inheritSleep = ref(showAutoSleep && !props.isGlobal && getAutoSleepOverride(props.autoSleepDeviceId) === undefined)
+const invalidSleep = computed(() => showAutoSleep && !inheritSleep.value &&
+  (!Number.isSafeInteger(localSettings.value.autoSleepMinutes) || localSettings.value.autoSleepMinutes < 0))
 const activeTab = ref('video')
 
 function isLocked(section) {
@@ -373,7 +395,10 @@ watch(() => localSettings.value.videoSource, (newSource) => {
 })
 
 function saveAndReconnect() {
-  emit('save', { ...localSettings.value })
+  if (invalidSleep.value) return
+  const settings = { ...localSettings.value }
+  if (inheritSleep.value || !showAutoSleep || !props.canEditAutoSleep) delete settings.autoSleepMinutes
+  emit('save', settings)
   emit('close')
 }
 

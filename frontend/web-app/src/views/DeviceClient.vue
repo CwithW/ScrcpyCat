@@ -618,6 +618,8 @@
       v-if="showSettingsModal" 
       :settings="localSettings" 
       :is-connected="true"
+      :auto-sleep-device-id="isCameraMode ? undefined : currentId"
+      :can-edit-auto-sleep="authStore.isAdmin"
       show-input-method
       :camera-support="cameraSupport"
       :audio-unavailable-reason="audioUnavailableReason"
@@ -634,6 +636,7 @@
 
 <script setup>
 import { ref, shallowRef, computed, onMounted, onUnmounted, watch } from 'vue'
+import { createAutoSleep } from '@/utils/autoSleep'
 import { debugLog, debugWarn } from '@/utils/debug'
 import { useDeviceStore } from '@/stores/devices'
 import { useWebRTC } from '@/composables/useWebRTC'
@@ -642,7 +645,7 @@ import { isWebRTCAvailable, WEBRTC_UNAVAILABLE_MESSAGE } from '@/utils/webrtc'
 import { isWebSocketAudioAvailable } from '@/utils/websocketAudio'
 import { useKeymapStore } from '@/stores/keymap'
 import { KeymapEngine } from '@/utils/keymapEngine'
-import { keyboardTextEvent, getDeviceSettings, saveDeviceSettings, hasCustomSettings, deleteDeviceSettings, applyPolicyToSettings, policyLockedSections, getCameraPreferences, saveCameraPreferences, buildStreamOptions } from '@/utils/settings'
+import { keyboardTextEvent, getAutoSleepOverride, getDeviceSettings, saveDeviceSettings, hasCustomSettings, deleteDeviceSettings, applyPolicyToSettings, policyLockedSections, getCameraPreferences, saveCameraPreferences, buildStreamOptions } from '@/utils/settings'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupControlStore } from '@/stores/groupControl'
 import ConnectionStatus from '@/components/ConnectionStatus.vue'
@@ -1157,9 +1160,12 @@ function stopRecording() {
 
 async function saveSettings(newSettings) {
   isSavingSettingsSelf = true
+  const reconnect = streamSettingsChanged(newSettings)
   try {
+    // 摄像头设置不展示休眠选项，保存时保留原有投屏配置。
+    if (isCameraMode.value) newSettings.autoSleepMinutes = getAutoSleepOverride(currentId.value)
     await saveDeviceSettings(currentId.value, newSettings)
-    localSettings.value = newSettings
+    localSettings.value = { ...newSettings, autoSleepMinutes: getDeviceSettings(currentId.value).autoSleepMinutes }
     pageAudioMuted.value = Boolean(newSettings.pageAudioMuted)
   } catch (err) {
     alert(err.message)
@@ -1168,7 +1174,7 @@ async function saveSettings(newSettings) {
     isSavingSettingsSelf = false
   }
 
-  
+  if (!reconnect) return
   // 视频和音频设置共用连接生命周期，与手动“关闭面板再点连接”同效：先卸载面板触发完整断开清理（onUnmounted → disconnect），
   // 等待 Agent 完成 scrcpy 停服/重启后再自动重开。
   // 原地断开即连会撞上 Agent 侧停服/重启窗口，导致新推流会话起不来。
@@ -1306,6 +1312,16 @@ function createStreamInstance(deviceId, options) {
 }
 
 const currentWebRTC = shallowRef(createStreamInstance(currentId.value, scrcpyOptions.value))
+const idle = createAutoSleep(minutes => {
+  // 保留外层设备面板，卸载当前投屏实例，走完整的断连和资源回收流程。
+  deviceStore.sleepingDevices.set(currentId.value, minutes)
+})
+defineExpose({ recordActivity: idle.activity })
+watch(() => localSettings.value.autoSleepMinutes, minutes => idle.configure(minutes), { immediate: true })
+watch(() => currentWebRTC.value.status.value, status => {
+  if (status === 'connected' && !isCameraMode.value && authStore.isLoggedIn) idle.connected()
+})
+
 const webrtc = new Proxy({}, {
   get(target, prop) {
     const inst = currentWebRTC.value
@@ -1394,6 +1410,7 @@ function onGlobalKeyDown(e) {
 
   const tag = e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
+  if (!e.target.closest?.('.multi-device-item')) idle.activity()
   if (!videoNaturalSize.value.width) return;
 
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
@@ -1415,6 +1432,7 @@ function onGlobalPaste(e) {
   if (!videoNaturalSize.value.width) return
   const text = e.clipboardData?.getData('text')
   if (!text) return
+  if (!e.target.closest?.('.multi-device-item')) idle.activity()
   e.preventDefault()
   setDeviceClipboard(text, { paste: true, source: CLIPBOARD_SOURCE_LOCAL })
   debugLog('[Clipboard] Global paste routed to device')
@@ -1597,6 +1615,7 @@ function onVideoResize() { checkAndRecommendLayout() }
 // 响应式重新连接
 watch(currentId, (newId) => {
   if (newId) {
+    idle.stop()
     webrtc.disconnect()
     const sessionMode = deviceStore.getDeviceMode(newId)
     const st = getDeviceSettings(newId)
@@ -1717,6 +1736,8 @@ const handlePopState = (e) => {
 }
 
 function onWindowFocus() {
+  idle.check()
+  if (deviceStore.sleepingDevices.has(currentId.value)) return
   if (isComposingText.value) return
   // 多机直连隔离：仅当前聚焦的直控视口响应切屏剪切板自动同步
   if (!effectiveFocused.value) return
@@ -1733,6 +1754,10 @@ function onWindowFocus() {
   }
 }
 
+function streamSettingsChanged(settings) {
+  return JSON.stringify(buildStreamOptions(settings)) !== JSON.stringify(scrcpyOptions.value)
+}
+
 function handleSettingsUpdated(event) {
   if (isSavingSettingsSelf) {
     return
@@ -1740,9 +1765,17 @@ function handleSettingsUpdated(event) {
   const updatedId = event.detail?.deviceId
   if (!updatedId || updatedId === currentId.value) {
     console.log('[DeviceClient] Settings updated globally or for current device, reloading...')
-    localSettings.value = applyPolicyToSettings(getDeviceSettings(currentId.value), authStore.userPolicy)
+    const next = applyPolicyToSettings(getDeviceSettings(currentId.value), authStore.userPolicy)
+    if (isCameraMode.value) {
+      // 远端存储的视频源固定为屏幕，保留当前监控会话的镜头参数。
+      for (const key of Object.keys(localSettings.value)) {
+        if (key.startsWith('camera') || key === 'videoSource' || key === 'audioSource') next[key] = localSettings.value[key]
+      }
+    }
+    const reconnect = streamSettingsChanged(next)
+    localSettings.value = next
     pageAudioMuted.value = Boolean(localSettings.value.pageAudioMuted)
-    if (currentId.value) {
+    if (reconnect && currentId.value) {
       webrtc.disconnect()
       currentWebRTC.value = createStreamInstance(currentId.value, scrcpyOptions.value)
       deviceStore.registerWebRTC(currentId.value, webrtc)
@@ -1762,6 +1795,8 @@ onMounted(() => {
   window.history.pushState({ panel: 'open' }, '')
   window.addEventListener('popstate', handlePopState)
   window.addEventListener('cloudphone-settings-updated', handleSettingsUpdated)
+  document.addEventListener('visibilitychange', idle.check)
+  window.addEventListener('pageshow', idle.check)
   
   setupWebRTC()
   runDemoLoop()
@@ -1790,6 +1825,9 @@ function handleFullscreenChange() {
 }
 
 onUnmounted(() => {
+  idle.stop()
+  document.removeEventListener('visibilitychange', idle.check)
+  window.removeEventListener('pageshow', idle.check)
   if (cameraClockTimer) clearInterval(cameraClockTimer)
   if (fsUiHideTimer) { clearTimeout(fsUiHideTimer); fsUiHideTimer = null }
   if (recordingTimer) clearInterval(recordingTimer)
@@ -1984,6 +2022,7 @@ function rotateCoords(clientX, clientY) {
 }
 
 function retry() {
+  idle.stop()
   webrtc.disconnect()
   webrtc.connect()
 }

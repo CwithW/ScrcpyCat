@@ -491,7 +491,14 @@ func (s *MemoryStore) ReplaceTags(tags []Tag, assignments map[string][]string) {
 func (s *MemoryStore) DefaultSettings() map[string]any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return cloneMap(s.defaultSettings)
+	settings := cloneMap(s.defaultSettings)
+	if settings == nil {
+		settings = map[string]any{}
+	}
+	if _, ok := settings["autoSleepMinutes"]; !ok {
+		settings["autoSleepMinutes"] = float64(0)
+	}
+	return settings
 }
 
 func (s *MemoryStore) SetDefaultSettings(settings map[string]any) {

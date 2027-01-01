@@ -38,6 +38,12 @@ func (s *PostgresStore) SetDeviceSettings(id string, settings map[string]any) er
 }
 
 func validateDeviceSettings(settings map[string]any) error {
+	if value, ok := settings["autoSleepMinutes"]; ok {
+		minutes, ok := value.(float64)
+		if !ok || minutes < 0 || minutes > 1<<53-1 || minutes != math.Trunc(minutes) {
+			return fmt.Errorf("autoSleepMinutes must be a non-negative safe integer")
+		}
+	}
 	if v, ok := settings["inputMethod"]; ok && v != "direct" && v != "clipboard" {
 		return fmt.Errorf("inputMethod must be clipboard or direct")
 	}
@@ -61,6 +67,8 @@ func (s *Server) agentSettings(id string) map[string]any {
 	for key, value := range s.store.DeviceSettings(id) {
 		settings[key] = value
 	}
+	// Idle time belongs to each browser panel, not the shared capture.
+	delete(settings, "autoSleepMinutes")
 	return settings
 }
 

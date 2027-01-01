@@ -112,6 +112,7 @@ func (s *Server) watchBrowserAccess(access browserAccess, peer *browserPeer) fun
 
 func (s *Server) constrainedStreamOptions(user User, deviceID string, raw map[string]any) map[string]any {
 	result := cloneMap(raw)
+	delete(result, "autoSleepMinutes")
 	if result == nil {
 		result = map[string]any{}
 	}

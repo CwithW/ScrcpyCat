@@ -55,6 +55,40 @@ test('keyboard input is per device and defaults to clipboard', async t => {
   assert.equal(getDeviceSettings('two').inputMethod, 'clipboard')
 })
 
+test('auto sleep inherits, preserves explicit zero, and ignores browser-only overrides', async t => {
+  const previous = globalThis.localStorage
+  globalThis.localStorage = storage()
+  t.after(() => { globalThis.localStorage = previous })
+  const saved = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    saved.push(JSON.parse(options.body))
+    return { ok: true }
+  })
+  const minutes = () => getDeviceSettings('phone').autoSleepMinutes
+  assert.equal(minutes(), 0)
+  localStorage.setItem('auth_role', 'admin')
+  await saveDeviceSettings('', { autoSleepMinutes: 60 })
+  await saveDeviceSettings('phone', { bitrate: 2 })
+  assert.equal(minutes(), 60)
+  assert.ok(!('autoSleepMinutes' in saved.at(-1)))
+  await saveDeviceSettings('phone', { autoSleepMinutes: 0 })
+  assert.equal(saved.at(-1).autoSleepMinutes, 0)
+  assert.equal(minutes(), 0)
+  localStorage.setItem('auth_role', 'user')
+  localStorage.setItem('cloudphone_settings_phone', JSON.stringify({ autoSleepMinutes: 2 }))
+  assert.equal(minutes(), 0)
+  updateRemoteDeviceSettings('phone', { autoSleepMinutes: 10 }, false)
+  assert.equal(minutes(), 10)
+  await saveDeviceSettings('phone', { autoSleepMinutes: 30 })
+  assert.equal(minutes(), 10)
+  updateRemoteDeviceSettings('phone', {}, false)
+  assert.equal(minutes(), 60)
+  assert.equal(saved.length, 3)
+  for (const preview of [true, false]) {
+    assert.ok(!('autoSleepMinutes' in buildStreamOptions(getDeviceSettings('phone'), { preview })))
+  }
+})
+
 test('partial device overrides inherit the global settings', t => {
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected request') })
   const previous = globalThis.localStorage

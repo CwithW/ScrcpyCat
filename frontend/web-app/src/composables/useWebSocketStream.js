@@ -635,6 +635,7 @@ export function useWebSocketStream(deviceId, options = {}) {
   }
 
   // --- 连接与断连生命周期 ---
+  let subscribed = false
   function connect() {
     if (status.value === 'connected' || status.value === 'connecting') return
     status.value = 'connecting'
@@ -657,6 +658,7 @@ export function useWebSocketStream(deviceId, options = {}) {
     deviceStore.registerPreviewCallback(deviceId, 'stream', (nalu, isKey, ptsUs) => {
       feedFrame(nalu, isKey, ptsUs)
     })
+    subscribed = true
 
     // 发送高清 start_preview 信令
     deviceStore.sendPreviewControl('start_preview', deviceId, {
@@ -686,9 +688,12 @@ export function useWebSocketStream(deviceId, options = {}) {
     clearConnectTimeout()
 
     // 注销流回调；只有当无其他订阅者时才向服务端发送 stop_preview
-    deviceStore.unregisterPreviewCallback(deviceId, 'stream')
-    if (!deviceStore.hasPreviewSubscribers(deviceId)) {
-      deviceStore.sendPreviewControl('stop_preview', deviceId)
+    if (subscribed) {
+      subscribed = false
+      deviceStore.unregisterPreviewCallback(deviceId, 'stream')
+      if (!deviceStore.hasPreviewSubscribers(deviceId)) {
+        deviceStore.sendPreviewControl('stop_preview', deviceId)
+      }
     }
 
     // 释放 WebCodecs 资源
